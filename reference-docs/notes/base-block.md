@@ -61,6 +61,11 @@ Release A Rev 2 (EDID 1.4) §3. edid-decode's checks are in v4l-utils
 - **Display size at 96 DPI** from the native mode (1920×1080 → 51×29 cm), so
   Windows recommends 100 % scaling. Clamped to 10–255 cm keeping the aspect ratio.
   Each DTD's image size is its aspect ratio fitted inside the display.
+- **Grown for mixed aspect ratios** (`DisplaySizeCm::for_modes`): width ≥
+  100 mm × the widest mode's w/h, and height ≥ 100 mm × the tallest mode's h/w,
+  so every fitted image stays ≥ 100 mm on both sides. Found by the random-config
+  test: a portrait mode on a display sized for a wide native mode came out
+  92 × 200 mm, which edid-decode warns about.
 - **DTD clock rounded down** to 10 kHz (the field's resolution; CVT gives
   1 kHz), so modes never run faster than requested.
 - **Vertical front porch capped at 63** (6-bit field). The excess goes to the back

@@ -6,14 +6,15 @@
 pub mod base;
 pub mod cta;
 pub mod dtd;
+pub mod layout;
 pub mod timing;
 
 use core::fmt;
 
-use base::{BaseBlock, BaseBlockError, BitDepth, DisplaySizeCm, RangeLimits, Revision};
-use cta::{CtaBlock, CtaError, HdmiLevel};
+use base::BaseBlockError;
+use cta::CtaError;
 use dtd::DtdError;
-use timing::{Timing, TimingError};
+use timing::TimingError;
 
 /// A display mode as the user thinks about it. Timings (porches, sync,
 /// pixel clock) are derived internally; the user never supplies them.
@@ -69,6 +70,20 @@ pub enum Error {
         mode: Mode,
         reason: DtdError,
     },
+    /// The same mode (same timing) is listed twice.
+    DuplicateMode {
+        index: usize,
+        first: usize,
+        mode: Mode,
+    },
+    /// More modes than the block budget holds. `index` is the first mode
+    /// that doesn't fit; modes are placed in list order.
+    OverBudget {
+        index: usize,
+        mode: Mode,
+        max_modes: usize,
+        max_blocks: usize,
+    },
     /// A base block field can't hold the configuration.
     BaseBlock(BaseBlockError),
     /// The CTA-861 extension can't hold the configuration.
@@ -95,6 +110,23 @@ impl fmt::Display for Error {
             } => {
                 write!(f, "mode {} ({mode}) does not fit: {reason}", index + 1)
             }
+            Error::DuplicateMode { index, first, mode } => write!(
+                f,
+                "mode {} ({mode}) is the same as mode {}",
+                index + 1,
+                first + 1
+            ),
+            Error::OverBudget {
+                index,
+                mode,
+                max_modes,
+                max_blocks,
+            } => write!(
+                f,
+                "mode {} ({mode}) does not fit: an EDID of {max_blocks} blocks holds at most \
+                 {max_modes} modes at this HDMI level",
+                index + 1
+            ),
             Error::BaseBlock(e) => write!(f, "{e}"),
             Error::Cta(e) => write!(f, "{e}"),
             Error::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
@@ -106,83 +138,10 @@ impl std::error::Error for Error {}
 
 /// Generate a complete EDID (base block plus extensions).
 ///
-/// Layout: an HDMI EDID 1.3 base block holding the first [`base::MAX_DTDS`]
-/// modes, then one CTA-861 extension with HDMI identity and the remaining
-/// modes as DTDs. Every mode must currently fit an 18-byte DTD, and HDR/VRR
-/// aren't implemented yet.
+/// See [`layout`] for where modes go. Every mode must currently fit an
+/// 18-byte DTD (DisplayID is #5), and HDR/VRR aren't implemented yet.
 pub fn generate(config: &Config) -> Result<Vec<u8>, Error> {
-    if config.modes.is_empty() {
-        return Err(Error::NoModes);
-    }
-    if config.hdr.enabled {
-        return Err(Error::NotImplemented("HDR (#7)"));
-    }
-    if config.vrr.is_some() {
-        return Err(Error::NotImplemented("VRR (#8)"));
-    }
-
-    let timings = config
-        .modes
-        .iter()
-        .enumerate()
-        .map(|(index, &mode)| mode_timing(index, mode))
-        .collect::<Result<Vec<Timing>, Error>>()?;
-
-    let max_clock = timings.iter().map(|t| t.pixel_clock_khz).max().unwrap_or(0);
-    let hdmi = HdmiLevel::for_clock(max_clock);
-    let capacity = base::MAX_DTDS + CtaBlock::dtd_capacity(hdmi);
-    if timings.len() > capacity {
-        return Err(Error::NotImplemented(
-            "more modes than fit in one CTA-861 extension needs further extension blocks (#6)",
-        ));
-    }
-
-    let native = timings[0];
-    let display_size = DisplaySizeCm::for_native(native.h_active, native.v_active);
-    // The range limits must also cover the mandatory 640×480@60 established timing.
-    let mut covered = timings.clone();
-    covered.push(base::DMT_640X480_60);
-    let range = RangeLimits::covering(&covered).map_err(Error::BaseBlock)?;
-
-    let split = timings.len().min(base::MAX_DTDS);
-    let cta = CtaBlock {
-        hdmi,
-        native_dtds: 1,
-        dtds: timings[split..]
-            .iter()
-            .map(|t| (*t, display_size.image_for(t)))
-            .collect(),
-    };
-    let base = BaseBlock {
-        revision: Revision::V1_3,
-        dtds: timings[..split].to_vec(),
-        established_640x480: true,
-        range,
-        display_size,
-        bit_depth: BitDepth::Bpc8,
-        continuous_frequency: false,
-        name: base::DEFAULT_NAME.into(),
-        extension_count: 1,
-    };
-
-    let mut edid = base.encode().map_err(Error::BaseBlock)?.to_vec();
-    edid.extend_from_slice(&cta.encode().map_err(Error::Cta)?);
-    Ok(edid)
-}
-
-fn mode_timing(index: usize, mode: Mode) -> Result<Timing, Error> {
-    let t = timing::cvt_rb2(mode.width.into(), mode.height.into(), mode.refresh_hz).map_err(
-        |reason| Error::InvalidMode {
-            index,
-            mode,
-            reason,
-        },
-    )?;
-    dtd::fit(&t).map_err(|reason| Error::ModeDoesNotFit {
-        index,
-        mode,
-        reason,
-    })
+    layout::plan(config, layout::DEFAULT_MAX_BLOCKS)?.encode()
 }
 
 #[cfg(test)]
@@ -235,15 +194,17 @@ mod tests {
     }
 
     #[test]
-    fn modes_beyond_one_cta_block_are_not_dropped() {
-        let modes: Vec<Mode> = (0..9).map(|i| mode(1280 + i * 16, 720, 60.0)).collect();
-        assert!(matches!(
-            generate(&config(&modes)),
-            Err(Error::NotImplemented(_))
-        ));
+    fn modes_beyond_the_budget_are_not_dropped() {
+        let modes: Vec<Mode> = (0..21).map(|i| mode(1280 + i * 16, 720, 60.0)).collect();
+        let err = generate(&config(&modes)).unwrap_err();
         assert!(
-            generate(&config(&modes[..8])).is_ok(),
-            "HDMI 1.4 holds 2 + 6"
+            err.to_string()
+                .starts_with("mode 21 (1600×720@60) does not fit"),
+            "{err}"
+        );
+        assert!(
+            generate(&config(&modes[..20])).is_ok(),
+            "4 blocks hold 2 + 6 + 6 + 6"
         );
     }
 

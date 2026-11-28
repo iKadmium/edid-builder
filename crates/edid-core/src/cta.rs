@@ -64,10 +64,25 @@ impl fmt::Display for CtaError {
     }
 }
 
+/// Where a CTA block sits in the extension chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CtaRole {
+    /// Block 1. Carries the data blocks: the HF-EEODB when there is more
+    /// than one extension, then VCDB, HDMI VSDB and possibly the HDMI Forum VSDB.
+    First {
+        hdmi: HdmiLevel,
+        /// Total extension blocks in the EDID. The base block says 1 when
+        /// this is above 1, and the HF-EEODB says the real count.
+        total_extensions: u8,
+    },
+    /// Blocks 2+: DTDs only.
+    Continuation,
+}
+
 /// Everything in one CTA-861 extension block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CtaBlock {
-    pub hdmi: HdmiLevel,
+    pub role: CtaRole,
     /// Total number of native DTDs across the whole EDID, counted from the
     /// base block's first DTD (byte 3, low nibble). We mark only the
     /// preferred mode as native: edid-decode warns about several.
@@ -81,14 +96,14 @@ pub struct CtaBlock {
 const PAYLOAD_LEN: usize = BLOCK_LEN - 4 - 1;
 
 impl CtaBlock {
-    /// How many DTDs fit alongside the data blocks for `hdmi`.
-    pub fn dtd_capacity(hdmi: HdmiLevel) -> usize {
-        (PAYLOAD_LEN - data_blocks(hdmi).len()) / DTD_LEN
+    /// How many DTDs fit alongside the data blocks for `role`.
+    pub fn dtd_capacity(role: CtaRole) -> usize {
+        (PAYLOAD_LEN - data_blocks(role).len()) / DTD_LEN
     }
 
     pub fn encode(&self) -> Result<[u8; BLOCK_LEN], CtaError> {
-        let blocks = data_blocks(self.hdmi);
-        let max = Self::dtd_capacity(self.hdmi);
+        let blocks = data_blocks(self.role);
+        let max = Self::dtd_capacity(self.role);
         if self.dtds.len() > max {
             return Err(CtaError::TooManyDtds {
                 count: self.dtds.len(),
@@ -118,10 +133,21 @@ impl CtaBlock {
     }
 }
 
-/// Data block collection for `hdmi`, in order. The HDMI Forum VSDB must
-/// immediately follow the HDMI VSDB.
-fn data_blocks(hdmi: HdmiLevel) -> Vec<u8> {
-    let mut v = Vec::with_capacity(24);
+/// Data block collection for `role`, in order. The HF-EEODB must be the
+/// first data block of block 1, and the HDMI Forum VSDB must immediately
+/// follow the HDMI VSDB. Continuation blocks have none.
+fn data_blocks(role: CtaRole) -> Vec<u8> {
+    let CtaRole::First {
+        hdmi,
+        total_extensions,
+    } = role
+    else {
+        return Vec::new();
+    };
+    let mut v = Vec::with_capacity(27);
+    if total_extensions > 1 {
+        v.extend_from_slice(&hf_eeodb(total_extensions));
+    }
     v.extend_from_slice(&video_capability_data_block());
     v.extend_from_slice(&hdmi_vsdb());
     if hdmi != HdmiLevel::Hdmi14 {
@@ -134,6 +160,14 @@ fn data_blocks(hdmi: HdmiLevel) -> Vec<u8> {
 /// (CTA-861-I §7.4).
 const fn header(tag: u8, len: usize) -> u8 {
     (tag << 5) | (len as u8)
+}
+
+/// HDMI Forum EDID Extension Override Data Block (HDMI 2.1 §10.3.6,
+/// extended tag 0x78). It lets an HDMI (EDID 1.3) sink have more than one
+/// extension without a Block Map: the base block says 1 extension, this says
+/// the real count. Linux honours it (`edid_hfeeodb_extension_block_count`).
+fn hf_eeodb(total_extensions: u8) -> [u8; 3] {
+    [header(7, 2), 0x78, total_extensions]
 }
 
 /// Video Capability Data Block (CTA-861-I §7.5.6, extended tag 0x00).
@@ -200,6 +234,13 @@ mod tests {
     use crate::base::tests::assert_checksums;
     use crate::timing::cvt_rb2;
 
+    fn first(hdmi: HdmiLevel, total_extensions: u8) -> CtaRole {
+        CtaRole::First {
+            hdmi,
+            total_extensions,
+        }
+    }
+
     fn fitted(w: u32, h: u32, hz: f32) -> (Timing, ImageSizeMm) {
         (
             dtd::fit(&cvt_rb2(w, h, hz).unwrap()).unwrap(),
@@ -221,7 +262,7 @@ mod tests {
     #[test]
     fn hdmi_1_4_layout() {
         let block = CtaBlock {
-            hdmi: HdmiLevel::Hdmi14,
+            role: first(HdmiLevel::Hdmi14, 1),
             native_dtds: 1,
             dtds: vec![fitted(1280, 800, 60.0)],
         }
@@ -241,18 +282,22 @@ mod tests {
 
     #[test]
     fn hdmi_forum_vsdb_follows_hdmi_vsdb() {
-        let b = data_blocks(HdmiLevel::Hdmi20);
+        let b = data_blocks(first(HdmiLevel::Hdmi20, 1));
         assert_eq!(&b[11..19], &[0x67, 0xD8, 0x5D, 0xC4, 0x01, 120, 0x80, 0x00]);
-        let b = data_blocks(HdmiLevel::Hdmi21Frl);
+        let b = data_blocks(first(HdmiLevel::Hdmi21Frl, 1));
         assert_eq!(b[18], 0x60, "Max_FRL_Rate 6");
     }
 
     #[test]
     fn capacity() {
-        assert_eq!(CtaBlock::dtd_capacity(HdmiLevel::Hdmi14), 6); // 123 − 11 = 112 → 6 × 18
-        assert_eq!(CtaBlock::dtd_capacity(HdmiLevel::Hdmi20), 5); // 123 − 19 = 104 → 5 × 18
+        // 123 payload bytes; data blocks 11 (HDMI 1.4) / 19 (HDMI 2.x), +3 with EEODB.
+        assert_eq!(CtaBlock::dtd_capacity(first(HdmiLevel::Hdmi14, 1)), 6);
+        assert_eq!(CtaBlock::dtd_capacity(first(HdmiLevel::Hdmi20, 1)), 5);
+        assert_eq!(CtaBlock::dtd_capacity(first(HdmiLevel::Hdmi14, 3)), 6);
+        assert_eq!(CtaBlock::dtd_capacity(first(HdmiLevel::Hdmi20, 3)), 5);
+        assert_eq!(CtaBlock::dtd_capacity(CtaRole::Continuation), 6);
         let too_many = CtaBlock {
-            hdmi: HdmiLevel::Hdmi20,
+            role: first(HdmiLevel::Hdmi20, 1),
             native_dtds: 1,
             dtds: vec![fitted(1280, 800, 60.0); 6],
         };
@@ -260,5 +305,36 @@ mod tests {
             too_many.encode(),
             Err(CtaError::TooManyDtds { count: 6, max: 5 })
         );
+    }
+
+    #[test]
+    fn eeodb_is_the_first_data_block_when_needed() {
+        assert_eq!(
+            &data_blocks(first(HdmiLevel::Hdmi14, 3))[..3],
+            &[0xE2, 0x78, 3]
+        );
+        assert_eq!(
+            data_blocks(first(HdmiLevel::Hdmi14, 1))[1],
+            0x00,
+            "no EEODB for 1 extension: VCDB first"
+        );
+    }
+
+    #[test]
+    fn continuation_blocks_hold_only_dtds() {
+        let b = CtaBlock {
+            role: CtaRole::Continuation,
+            native_dtds: 1,
+            dtds: vec![fitted(1280, 800, 60.0); 6],
+        }
+        .encode()
+        .unwrap();
+        assert_checksums(&b);
+        assert_eq!(
+            &b[0..4],
+            &[0x02, 0x03, 4, 0x81],
+            "offset 4: no data blocks; byte 3 as block 1"
+        );
+        assert_eq!(b[4 + 6 * 18], 0, "padding after six DTDs");
     }
 }
