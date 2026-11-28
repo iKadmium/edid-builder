@@ -75,6 +75,12 @@ CTA-861. Any second extension means the HF-EEODB (`layout.md`).
   (`FitError::HorizontalRate` / `VerticalRate`).
 - DisplayID 2.0, not 2.1. Bump when the Adaptive-Sync block (#8) needs it.
 
+## Known oddities
+
+- Display Parameters luminance is left at 0 until HDR (#7). edid-decode decodes a
+  zero half-float there as "0.000031 cd/m^2". It's harmless for SDR, and #7 must
+  write real values.
+
 ## Unverified
 
 - Windows' handling of DisplayID 2.0 inside an HDMI (1.3 + EEODB) EDID.
