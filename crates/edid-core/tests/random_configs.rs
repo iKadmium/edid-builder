@@ -49,23 +49,7 @@ const RATES: &[f32] = &[
     24.0, 30.0, 50.0, 59.94, 60.0, 72.0, 75.0, 90.0, 100.0, 119.88, 120.0, 144.0, 165.0,
 ];
 
-/// A random mode. Until DisplayID (#5) lands, modes that can't fit an
-/// 18-byte DTD are redrawn, except 1 in 20, which is kept to exercise the
-/// error path. Otherwise one fast mode rejects a whole multi-mode config.
 fn random_mode(rng: &mut Rng) -> Mode {
-    loop {
-        let m = random_mode_unfiltered(rng);
-        let fits = edid_core::timing::cvt_rb2(m.width.into(), m.height.into(), m.refresh_hz)
-            .ok()
-            .and_then(|t| edid_core::dtd::fit(&t).ok())
-            .is_some();
-        if fits || rng.below(20) == 0 {
-            return m;
-        }
-    }
-}
-
-fn random_mode_unfiltered(rng: &mut Rng) -> Mode {
     let (width, height) = if rng.below(4) == 0 {
         // Arbitrary sizes, including odd ones.
         (640 + rng.below(3400) as u16, 480 + rng.below(1800) as u16)
@@ -94,6 +78,7 @@ fn assert_image_sizes_valid(case: usize, edid: &[u8]) {
     let base = edid[54..126].as_chunks::<18>().0.iter();
     let cta = edid[128..]
         .chunks(128)
+        .filter(|block| block[0] == 0x02) // CTA-861 only; DisplayID has no DTDs
         .flat_map(|block| block[usize::from(block[2])..127].as_chunks::<18>().0.iter());
     let dtds = base.chain(cta).filter(|d| d[0] != 0 || d[1] != 0);
     for (n, d) in dtds.enumerate() {
@@ -138,7 +123,7 @@ fn random_configs_round_trip_or_name_the_bad_mode() {
                 rejected += 1;
                 let kind = match &e {
                     Error::InvalidMode { .. } => "invalid",
-                    Error::ModeDoesNotFit { .. } => "does not fit a DTD (#5)",
+                    Error::ModeDoesNotFit { .. } => "beyond EDID range limits",
                     Error::DuplicateMode { .. } => "duplicate",
                     Error::OverBudget { .. } => "over budget",
                     _ => "other",

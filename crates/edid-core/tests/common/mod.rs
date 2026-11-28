@@ -53,8 +53,8 @@ pub fn run(bin: &str, args: &[&str]) -> String {
 /// Result of `edid-decode --check` on one EDID.
 pub struct Checked {
     pub output: String,
-    /// `(width, height, refresh_hz)` of every timing line edid-decode printed
-    /// for a DTD (`DTD 1: 1920x1080 60.000000 Hz ...`).
+    /// `(width, height, refresh_hz)` of every detailed timing edid-decode
+    /// printed, in EDID order: base and CTA DTDs, then DisplayID Type VII.
     pub dtds: Vec<(u32, u32, f64)>,
 }
 
@@ -104,12 +104,15 @@ pub fn check_clean(bin: &str, name: &str, edid: &[u8]) -> Checked {
         report()
     );
 
+    // Base/CTA DTDs print as "DTD 1:  1920x1080   60.000000 Hz ...";
+    // DisplayID Type VII timings as "DTD:  3840x2160  119.99 Hz ...".
     let dtds = output
         .lines()
         .map(str::trim_start)
-        .filter(|l| l.starts_with("DTD ") && l.contains(" Hz"))
+        .filter(|l| l.starts_with("DTD") && l.contains(" Hz"))
         .map(|l| {
-            let mut words = l.split_whitespace().skip(2); // "DTD", "1:"
+            let skip = if l.starts_with("DTD:") { 1 } else { 2 };
+            let mut words = l.split_whitespace().skip(skip);
             let (w, h) = words.next().and_then(|s| s.split_once('x')).expect("WxH");
             let hz = words.next().and_then(|s| s.parse().ok()).expect("refresh");
             (
@@ -122,38 +125,54 @@ pub fn check_clean(bin: &str, name: &str, edid: &[u8]) -> Checked {
     Checked { output, dtds }
 }
 
-/// Assert edid-decode decoded exactly the requested modes, in order, as
-/// DTDs, at the requested size and refresh rate.
+/// Assert edid-decode decoded exactly the requested modes: each requested
+/// mode appears among the decoded timings at its size and refresh rate, and
+/// the only other timing allowed is base DTD 1, the native-resolution
+/// fallback used when the native mode needs DisplayID. (The native mode
+/// repeated as DisplayID's preferred timing matches a requested mode.)
 ///
 /// DTD clocks are rounded down to 10 kHz, which costs up to 10 kHz / clock of
 /// the refresh rate (about 0.05 % for 640×480@60 at 21.4 MHz), plus CVT's own
 /// 1 kHz floor. Never faster, except that 59.94 is really 59.94006
 /// (60 × 1000/1001), hence a hair of slack below 0.
 pub fn assert_modes_decoded(name: &str, modes: &[edid_core::Mode], checked: &Checked) {
-    assert_eq!(
-        checked.dtds.len(),
-        modes.len(),
-        "{name}: DTD count\n{}",
-        checked.output
-    );
-    for (m, &(dw, dh, dhz)) in modes.iter().zip(&checked.dtds) {
+    let matches = |m: &edid_core::Mode, &(dw, dh, dhz): &(u32, u32, f64)| {
         let (w, h, hz) = (
             u32::from(m.width),
             u32::from(m.height),
             f64::from(m.refresh_hz),
         );
-        assert_eq!((dw, dh), (w, h), "{name}: DTD size");
         let clock_khz = f64::from(
             edid_core::timing::cvt_rb2(w, h, m.refresh_hz)
                 .unwrap()
                 .pixel_clock_khz,
         );
-        let allowed = 10.0 / clock_khz + 1e-5;
         let err = (hz - dhz) / hz;
+        (dw, dh) == (w, h) && (-1e-5..=10.0 / clock_khz + 1e-5).contains(&err)
+    };
+    for m in modes {
         assert!(
-            (-1e-5..=allowed).contains(&err),
-            "{name}: {w}x{h} requested {hz} Hz, decoded {dhz} Hz (allowed −{:.4} %)",
-            allowed * 100.0
+            checked.dtds.iter().any(|d| matches(m, d)),
+            "{name}: requested {m} not among decoded timings {:?}\n{}",
+            checked.dtds,
+            checked.output
+        );
+    }
+    let extras: Vec<usize> = (0..checked.dtds.len())
+        .filter(|&i| !modes.iter().any(|m| matches(m, &checked.dtds[i])))
+        .collect();
+    assert!(
+        extras.is_empty() || extras == [0],
+        "{name}: unexpected decoded timings at {extras:?}: {:?}\n{}",
+        checked.dtds,
+        checked.output
+    );
+    if extras == [0] {
+        let (fw, fh, _) = checked.dtds[0];
+        let (nw, nh) = (u32::from(modes[0].width), u32::from(modes[0].height));
+        assert!(
+            (0..8).any(|shift| (fw, fh) == ((nw >> shift).max(1), (nh >> shift).max(1))),
+            "{name}: base DTD 1 {fw}x{fh} is neither requested nor a native-resolution fallback"
         );
     }
 }
