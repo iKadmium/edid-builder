@@ -3,6 +3,7 @@
 
 mod common;
 
+use edid_core::timing::cvt_rb2;
 use edid_core::{Config, Mode, generate};
 
 fn mode(width: u16, height: u16, refresh_hz: f32) -> Mode {
@@ -66,10 +67,17 @@ fn base_block_passes_edid_decode_check() {
         );
         for (&(w, h, hz), &(dw, dh, dhz)) in modes.iter().zip(&checked.dtds) {
             assert_eq!((dw, dh), (u32::from(w), u32::from(h)), "{name}: DTD size");
-            let err = (dhz - f64::from(hz)).abs() / f64::from(hz);
+            // DTD clocks are rounded down to 10 kHz, which costs up to
+            // 10 kHz / clock of the refresh rate (≈ 0.05 % for 640×480@60
+            // at 21.4 MHz), plus CVT's own 1 kHz floor. Never faster.
+            let clock_khz = f64::from(cvt_rb2(w.into(), h.into(), hz).unwrap().pixel_clock_khz);
+            let allowed = 10.0 / clock_khz + 1e-5;
+            let err = (f64::from(hz) - dhz) / f64::from(hz);
             assert!(
-                err < 1e-4,
-                "{name}: {w}x{h} requested {hz} Hz, decoded {dhz} Hz"
+                // 59.94 is really 59.94006 (60 × 1000/1001), hence a hair of slack below 0.
+                (-1e-5..=allowed).contains(&err),
+                "{name}: {w}x{h} requested {hz} Hz, decoded {dhz} Hz (allowed −{:.4} %)",
+                allowed * 100.0
             );
         }
     }
