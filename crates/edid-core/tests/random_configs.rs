@@ -89,13 +89,13 @@ fn random_mode_unfiltered(rng: &mut Rng) -> Mode {
 /// on either axis, and within 9 mm of it on at least one axis.
 fn assert_image_sizes_valid(case: usize, edid: &[u8]) {
     let (dw, dh) = (u32::from(edid[21]) * 10, u32::from(edid[22]) * 10);
-    let dtds = (0..4)
-        .map(|i| &edid[54 + 18 * i..72 + 18 * i])
-        .chain(edid[128..].chunks(128).flat_map(|block| {
-            let offset = usize::from(block[2]);
-            block[offset..127].chunks_exact(18)
-        }))
-        .filter(|d| d[0] != 0 || d[1] != 0);
+    // 18-byte descriptors: four in the base block, then each CTA block's
+    // DTD area (from its offset byte to the checksum).
+    let base = edid[54..126].as_chunks::<18>().0.iter();
+    let cta = edid[128..]
+        .chunks(128)
+        .flat_map(|block| block[usize::from(block[2])..127].as_chunks::<18>().0.iter());
+    let dtds = base.chain(cta).filter(|d| d[0] != 0 || d[1] != 0);
     for (n, d) in dtds.enumerate() {
         let w = u32::from(d[12]) | (u32::from(d[14] & 0xF0) << 4);
         let h = u32::from(d[13]) | (u32::from(d[14] & 0x0F) << 8);
