@@ -1,0 +1,4 @@
+# Third-party material is fetched or dropped in locally, never committed.
+/vendor/
+/specs/*
+!/specs/.gitkeep
