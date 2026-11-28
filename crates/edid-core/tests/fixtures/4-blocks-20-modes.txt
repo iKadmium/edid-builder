@@ -1,0 +1,169 @@
+edid-decode (hex):
+
+00 ff ff ff ff ff ff 00 31 d8 01 00 00 00 00 00
+00 24 01 03 80 33 1d 78 0e ee 91 a3 54 4c 99 26
+0f 50 54 20 00 00 01 01 01 01 01 01 01 01 01 01
+01 01 01 01 01 01 14 34 80 50 70 38 1f 40 08 20
+18 04 fe 1f 11 00 00 1a 40 6b 80 50 70 38 40 40
+08 20 28 0c fe 1f 11 00 00 1a 00 00 00 fd 00 3b
+78 1f 8a 20 00 0a 20 20 20 20 20 20 00 00 00 fc
+00 45 44 49 44 20 42 75 69 6c 64 65 72 0a 01 e1
+
+02 03 12 81 e2 78 03 e2 00 4a 67 03 0c 00 10 00
+00 44 06 34 80 50 70 38 1f 40 08 20 18 04 fe 1f
+11 00 00 1a e4 39 80 50 70 b0 23 40 08 20 58 04
+d0 22 11 00 00 1a a3 5b 00 50 a0 a0 29 50 08 20
+b8 04 fe 1f 11 00 00 1a d8 65 00 50 a0 40 2e 60
+08 20 08 08 d0 22 11 00 00 1a 9e 17 00 50 50 d0
+15 20 08 20 78 00 fe 1f 11 00 00 1a 3b 1a 00 50
+50 20 17 30 08 20 98 00 d0 22 11 00 00 1a 00 69
+
+02 03 04 81 ec 27 00 50 50 20 23 30 08 20 58 04
+d0 22 11 00 00 1a c6 1a 56 50 50 00 16 30 08 20
+88 00 fe 1f 11 00 00 1a 76 24 40 50 60 84 1a 30
+08 20 c8 00 fe 1f 11 00 00 1a 8c 2c 90 50 60 1a
+1e 40 08 20 08 04 d0 22 11 00 00 1a cd 4e 00 50
+80 00 2c 60 08 20 e8 04 83 22 11 00 00 1a c0 4d
+70 50 80 a0 29 50 08 20 b8 04 b3 22 11 00 00 1a
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 a5
+
+02 03 04 81 a9 5c b0 50 80 84 30 60 08 20 28 08
+83 22 11 00 00 1a 42 63 54 50 90 84 30 60 08 20
+28 08 9f 22 11 00 00 1a 93 40 60 50 90 38 1f 40
+08 20 18 04 fe e6 10 00 00 1a b5 49 e4 50 90 92
+22 40 08 20 48 04 fe ec 10 00 00 1a 72 59 ec 50
+a0 0a 25 50 08 20 78 04 fe eb 10 00 00 1a 2e 7a
+70 50 d0 a0 29 50 08 20 b8 04 fe d5 10 00 00 1a
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 3b
+
+----------------
+
+Block 0, Base EDID:
+  EDID Structure Version & Revision: 1.3
+  Vendor & Product Identification:
+    Manufacturer: LNX
+    Model: 1
+    Made in: 2026
+  Basic Display Parameters & Features:
+    Digital display
+    Maximum image size: 51 cm x 29 cm
+    Gamma: 2.20
+    RGB color display
+    Default (sRGB) color space is primary color space
+    First detailed timing is the preferred timing
+  Color Characteristics:
+    Red  : 0.6396, 0.3300
+    Green: 0.2998, 0.5996
+    Blue : 0.1503, 0.0595
+    White: 0.3125, 0.3291
+  Established Timings I & II:
+    DMT 0x04:   640x480    59.940476 Hz   4:3     31.469 kHz     25.175000 MHz
+  Standard Timings: none
+  Detailed Timing Descriptors:
+    DTD  1:  1920x1080   60.000000 Hz  16:9     66.660 kHz    133.320000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   17 Vsync   8 Vback    6 Vpol N
+    DTD  2:  1920x1080  120.000000 Hz  16:9    137.280 kHz    274.560000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   50 Vsync   8 Vback    6 Vpol N
+    Display Range Limits:
+      Monitor ranges (GTF): 59-120 Hz V, 31-138 kHz H, max dotclock 320 MHz
+    Display Product Name: 'EDID Builder'
+  Extension blocks: 1
+Checksum: 0xe1
+
+----------------
+
+Block 1, CTA-861 Extension Block:
+  Revision: 3
+  Underscans IT Video Formats by default
+  Native detailed modes: 1
+  HDMI Forum EDID Extension Override Data Block:
+    EDID Extension Block Count: 3
+  Video Capability Data Block:
+    YCbCr quantization: No Data
+    RGB quantization: Selectable (via AVI Q)
+    PT scan behavior: No Data
+    IT scan behavior: Always Underscanned
+    CE scan behavior: Always Underscanned
+  Vendor-Specific Data Block (HDMI), OUI 00-0C-03:
+    Source physical address: 1.0.0.0
+    Maximum TMDS clock: 340 MHz
+  Detailed Timing Descriptors:
+    DTD  3:  1920x1080   59.936994 Hz  16:9     66.590 kHz    133.180000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   17 Vsync   8 Vback    6 Vpol N
+    DTD  4:  1920x1200   60.000000 Hz  16:10    74.100 kHz    148.200000 MHz (464 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   21 Vsync   8 Vback    6 Vpol N
+    DTD  5:  2560x1440   59.999898 Hz  16:9     88.860 kHz    234.590000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   27 Vsync   8 Vback    6 Vpol N
+    DTD  6:  2560x1600   59.998527 Hz  16:10    98.758 kHz    260.720000 MHz (464 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   32 Vsync   8 Vback    6 Vpol N
+    DTD  7:  1280x720    59.994443 Hz  16:9     44.456 kHz     60.460000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront    7 Vsync   8 Vback    6 Vpol N
+    DTD  8:  1280x800    59.993925 Hz  16:10    49.375 kHz     67.150000 MHz (464 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront    9 Vsync   8 Vback    6 Vpol N
+Checksum: 0x69  Unused space in Extension Block: 1 byte
+
+----------------
+
+Block 2, CTA-861 Extension Block:
+  Revision: 3
+  Underscans IT Video Formats by default
+  Native detailed modes: 1
+  Detailed Timing Descriptors:
+    DTD  9:  1280x800    89.996478 Hz  16:10    75.147 kHz    102.200000 MHz (464 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   21 Vsync   8 Vback    6 Vpol N
+    DTD 10:  1366x768    59.999650 Hz 683:384   47.400 kHz     68.540000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront    8 Vsync   8 Vback    6 Vpol N
+    DTD 11:  1600x900    59.999486 Hz  16:9     55.560 kHz     93.340000 MHz (510 mm x 287 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   12 Vsync   8 Vback    6 Vpol N
+    DTD 12:  1680x1050   59.995791 Hz  16:10    64.795 kHz    114.040000 MHz (464 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   16 Vsync   8 Vback    6 Vpol N
+    DTD 13:  2048x1536   59.998691 Hz   4:3     94.798 kHz    201.730000 MHz (387 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   30 Vsync   8 Vback    6 Vpol N
+    DTD 14:  2160x1440   59.998071 Hz   3:2     88.857 kHz    199.040000 MHz (435 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   27 Vsync   8 Vback    6 Vpol N
+Checksum: 0xa5  Unused space in Extension Block: 15 bytes
+
+----------------
+
+Block 3, CTA-861 Extension Block:
+  Revision: 3
+  Underscans IT Video Formats by default
+  Native detailed modes: 1
+  Detailed Timing Descriptors:
+    DTD 15:  2224x1668   59.997511 Hz   4:3    102.956 kHz    237.210000 MHz (387 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   34 Vsync   8 Vback    6 Vpol N
+    DTD 16:  2388x1668   59.998753 Hz 199:139  102.958 kHz    254.100000 MHz (415 mm x 290 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   34 Vsync   8 Vback    6 Vpol N
+    DTD 17:  2400x1080   59.997532 Hz  20:9     66.657 kHz    165.310000 MHz (510 mm x 230 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   17 Vsync   8 Vback    6 Vpol N
+    DTD 18:  2532x1170   59.999720 Hz 422:195   72.240 kHz    188.690000 MHz (510 mm x 236 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   20 Vsync   8 Vback    6 Vpol N
+    DTD 19:  2796x1290   59.998134 Hz 466:215   79.618 kHz    228.980000 MHz (510 mm x 235 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   23 Vsync   8 Vback    6 Vpol N
+    DTD 20:  3440x1440   59.998619 Hz  43:18    88.858 kHz    312.780000 MHz (510 mm x 213 mm)
+                  Hfront    8 Hsync  32 Hback   40 Hpol P
+                  Vfront   27 Vsync   8 Vback    6 Vpol N
+Checksum: 0x3b  Unused space in Extension Block: 15 bytes
+
+----------------
+
+EDID conformity: PASS
