@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  edid-decode:
+    name: Build edid-decode
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve pinned ref
+        id: ref
+        run: |
+          . ./pins.env
+          if [[ "$EDID_DECODE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            sha="$EDID_DECODE_REF"
+          else
+            sha="$(git ls-remote "$EDID_DECODE_REPO" "$EDID_DECODE_REF" | head -n1 | cut -f1)"
+          fi
+          [ -n "$sha" ] || { echo "could not resolve $EDID_DECODE_REF" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "edid-decode: \`$EDID_DECODE_REF\` → \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cache binary
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/bin
+          key: edid-decode-${{ runner.os }}-${{ steps.ref.outputs.sha }}
+
+      - name: Install build deps
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq meson ninja-build
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          # Build exactly the resolved SHA, even if the branch moved meanwhile.
+          sed -i "s/^EDID_DECODE_REF=.*/EDID_DECODE_REF=${{ steps.ref.outputs.sha }}/" pins.env
+          scripts/build-edid-decode.sh
+
+      - name: Smoke test
+        run: test -x .tools/bin/edid-decode && .tools/bin/edid-decode --help | head -n 3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edid-decode
+          path: .tools/bin/edid-decode
+          retention-days: 7
+
+  rust:
+    name: Rust
+    needs: edid-decode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: edid-decode
+          path: .tools/bin
+
+      - name: Put edid-decode on PATH
+        run: |
+          chmod +x .tools/bin/edid-decode
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: cargo test
+        env:
+          # Integration tests must fail, not skip, when edid-decode is missing.
+          EDID_DECODE_REQUIRED: "1"
+        run: cargo test --locked
+      - run: cargo build -p edid-wasm --target wasm32-unknown-unknown --release --locked
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: pnpm build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: pnpm build
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

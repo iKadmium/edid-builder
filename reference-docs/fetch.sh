@@ -3,14 +3,12 @@
 #
 #   ./reference-docs/fetch.sh
 #
-# Pins are deliberate: bump them in a commit so everyone reads the same code.
+# Pins live in pins.env at the repo root.
 set -euo pipefail
 
-KERNEL_REF="${KERNEL_REF:-v7.3}"
-EDID_DECODE_REPO="${EDID_DECODE_REPO:-https://git.linuxtv.org/edid-decode.git}"
-EDID_DECODE_REF="${EDID_DECODE_REF:-master}"
-
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../pins.env
+. "$here/../pins.env"
 vendor="$here/vendor"
 mkdir -p "$vendor"
 
