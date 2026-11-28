@@ -1,0 +1,81 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working in this repo.
+
+## What this project is
+
+A static web app that generates EDID binaries advertising user-chosen
+resolutions/refresh rates, optionally with HDR and VRR, for game-streaming
+hosts. Read `README.md` first for scope.
+
+**Product rule: keep it minimal.** Users choose modes (W×H@Hz), HDR on/off and
+a VRR range. Nothing else. Never expose porches, sync polarity, pixel clocks,
+or raw data blocks in the UI or the public API. If something seems to need a
+new user option, open an issue instead of adding one.
+
+## Layout
+
+```
+Cargo.toml          workspace root
+crates/edid-core    all EDID logic; pure Rust, no I/O, no wasm deps
+crates/edid-wasm    wasm-bindgen glue only; no EDID logic
+frontend/           Svelte 5 + Vite + TypeScript SPA (static build)
+```
+
+## Commands
+
+```sh
+cargo fmt --all
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build -p edid-wasm --target wasm32-unknown-unknown --release
+
+cd frontend && npm run check && npm run build
+```
+
+Run the relevant checks before every commit. CI enforces the same set.
+
+## edid-core conventions
+
+- Public API: `Config` in, `Result<Vec<u8>, Error>` out. Errors must be
+  specific and actionable, e.g. "mode 7 (7680×4320@120) does not fit:
+  needs DisplayID, extension budget exhausted". Never silently drop a mode.
+- Keep encoders (`fn encode(&self) -> [u8; N]`) separate from layout/planning
+  (which mode goes in which block). Unit-test each encoder byte by byte against
+  spec examples or `edid-decode` output.
+- Timings come from CVT-RB2 (VESA CVT 1.2/2.0). A mode that exactly matches a
+  CTA-861 VIC may also be listed by VIC.
+- Every block's checksum must be correct. Assert this in a shared test helper.
+- No `unsafe`, no panics on user input, no floating-point surprises: compute
+  timings in integer/fixed-point where the spec allows and document rounding.
+- Cite the spec section in a comment next to each byte layout
+  (e.g. `// VESA E-EDID 1.4 §3.10.2`, `// CTA-861-I §7.5.13`,
+  `// DisplayID 2.1a §4.4`).
+
+## Testing
+
+Three layers. New features need all that apply:
+
+1. **Unit tests** in `edid-core`, covering byte layouts and planning decisions.
+2. **edid-decode integration tests:** generated EDIDs must pass
+   `edid-decode --check` with no failures *and no warnings*, and each
+   requested mode must appear in the decoded timings. These tests are skipped
+   with a clear message if `edid-decode` isn't on `PATH`, but CI always runs
+   them.
+3. **Linux kernel DRM parser tests** (KUnit): the probed mode list must match
+   the request.
+
+Generated fixtures live under `crates/edid-core/tests/fixtures/` as `.bin`
+plus the `edid-decode` text output, so diffs show up in review.
+
+## Frontend conventions
+
+- Svelte 5 runes (`$state`, `$derived`, `$props`). No legacy stores for new code.
+- TypeScript strict. `npm run check` must pass.
+- The WASM package is generated into `frontend/src/lib/wasm/` (gitignored).
+- Static output only: no server, no network calls, no telemetry.
+
+## Git
+
+- Default branch is `main`.
+- Small, focused commits. Reference the issue number (`Refs #12`, `Fixes #12`).

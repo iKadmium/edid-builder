@@ -1,0 +1,15 @@
+[package]
+name = "edid-wasm"
+description = "WASM bindings for edid-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+edid-core = { path = "../edid-core" }
+wasm-bindgen = "0.2"
