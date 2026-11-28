@@ -35,11 +35,13 @@ echo "$KERNEL_REF" > "$vendor/linux/REF"
 # edid-decode (MIT). Full source: it doubles as the most complete
 # human-readable description of every block we emit.
 echo "Fetching edid-decode at $EDID_DECODE_REF"
+# Shallow fetch of just the pinned commit: git.linuxtv.org tends to 502 on full clones.
 if [ ! -d "$vendor/edid-decode/.git" ]; then
-  git clone --quiet "$EDID_DECODE_REPO" "$vendor/edid-decode"
+  git init --quiet "$vendor/edid-decode"
+  git -C "$vendor/edid-decode" remote add origin "$EDID_DECODE_REPO"
 fi
-git -C "$vendor/edid-decode" fetch --quiet origin "$EDID_DECODE_REF"
-git -C "$vendor/edid-decode" checkout --quiet FETCH_HEAD
+git -C "$vendor/edid-decode" fetch --quiet --depth 1 origin "$EDID_DECODE_REF"
+git -C "$vendor/edid-decode" checkout --quiet --detach FETCH_HEAD
 git -C "$vendor/edid-decode" rev-parse HEAD > "$vendor/edid-decode.REF"
 
 echo "Done. See reference-docs/README.md for the index."
