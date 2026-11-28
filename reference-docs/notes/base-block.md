@@ -1,4 +1,8 @@
-# EDID 1.4 base block
+# EDID base block (1.3 for HDMI, 1.4 supported)
+
+> Since #4 every EDID is **1.3**, because HDMI requires it (see `cta-861.md`).
+> The 1.4 layout below remains in the encoder (`Revision::V1_4`) for a
+> future DisplayPort variant. The 1.3 differences are listed in `cta-861.md`.
 
 Implemented in `crates/edid-core/src/base.rs` (block, range limits, name) and
 `src/dtd.rs` (18-byte Detailed Timing Descriptors). Source: VESA E-EDID
