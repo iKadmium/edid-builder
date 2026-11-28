@@ -48,7 +48,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build -p edid-wasm --target wasm32-unknown-unknown --release
 
-cd frontend && npm run check && npm run build
+cd frontend && pnpm check && pnpm build
 ```
 
 Run the relevant checks before every commit. CI enforces the same set.
@@ -89,7 +89,8 @@ plus the `edid-decode` text output, so diffs show up in review.
 ## Frontend conventions
 
 - Svelte 5 runes (`$state`, `$derived`, `$props`). No legacy stores for new code.
-- TypeScript strict. `npm run check` must pass.
+- TypeScript strict. `pnpm check` must pass.
+- Use pnpm only (pinned via `packageManager`). Never commit `package-lock.json`/`yarn.lock`.
 - The WASM package is generated into `frontend/src/lib/wasm/` (gitignored).
 - Static output only: no server, no network calls, no telemetry.
 

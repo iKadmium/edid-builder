@@ -79,7 +79,7 @@ Full per-platform guides are planned.
 
 ## Development
 
-Requirements: Rust (stable) with the `wasm32-unknown-unknown` target, Node 22+.
+Requirements: Rust (stable) with the `wasm32-unknown-unknown` target, Node 22+, pnpm (`corepack enable` picks up the pinned version).
 For the integration tests you also need a recent `edid-decode`. It has no
 release binaries and distro packages are often years old, so build it from
 [source](https://git.linuxtv.org/edid-decode.git) (`meson setup build && ninja -C build`).
@@ -96,9 +96,9 @@ cargo build -p edid-wasm --target wasm32-unknown-unknown --release
 
 # Frontend
 cd frontend
-npm install
-npm run dev
-npm run check
+pnpm install
+pnpm dev
+pnpm check
 ```
 
 Repository layout:
