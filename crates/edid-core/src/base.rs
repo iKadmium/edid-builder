@@ -29,6 +29,18 @@ const SRGB_CHROMATICITY: [u8; 10] = [0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0
 /// Gamma 2.2, stored as `(gamma × 100) − 100`. sRGB requires 2.2.
 const GAMMA_2_2: u8 = 120;
 
+/// EDID structure revision.
+///
+/// HDMI requires 1.3 (edid-decode fails an HDMI VSDB in a 1.4 EDID). 1.4 is
+/// kept for a future connector-neutral / DisplayPort variant (#14), which
+/// unlocks bit depth, interface type, continuous frequency and +255 range
+/// offsets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Revision {
+    V1_3,
+    V1_4,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BitDepth {
     Bpc8,
@@ -103,9 +115,37 @@ impl RangeLimits {
         }
     }
 
-    /// E-EDID 1.4 §3.10.3.3, Table 3.26. Class 0x01: range limits only, no
-    /// secondary timing formula.
-    fn encode(&self) -> [u8; DTD_LEN] {
+    /// E-EDID 1.4 §3.10.3.3, Table 3.26.
+    ///
+    /// - 1.4: class 0x01 (range limits only); values above 255 use the +255
+    ///   offset flags in byte 4.
+    /// - 1.3: class 0x00 (default GTF; "range limits only" doesn't exist in
+    ///   1.3) and byte 4 must be 0, so values are capped at 255. edid-decode
+    ///   reads a 255 maximum in a 1.3 EDID as "up to 510".
+    fn encode(&self, revision: Revision) -> [u8; DTD_LEN] {
+        if revision == Revision::V1_3 {
+            let cap = |v: u16| v.min(255) as u8;
+            return [
+                0,
+                0,
+                0,
+                0xFD,
+                0,
+                cap(self.min_v_hz),
+                cap(self.max_v_hz),
+                cap(self.min_h_khz),
+                cap(self.max_h_khz),
+                self.max_clock_10mhz,
+                0x00,
+                0x0A,
+                0x20,
+                0x20,
+                0x20,
+                0x20,
+                0x20,
+                0x20,
+            ];
+        }
         let mut flags = 0u8;
         let mut split = |v: u16, max_bit: u8, min_bit: u8, is_min: bool| -> u8 {
             if v > 255 {
@@ -142,6 +182,22 @@ impl RangeLimits {
         ]
     }
 }
+
+/// VESA DMT 0x04, 640×480@60 (DMT 1.13): 25.175 MHz, 800 × 525 total. The
+/// timing behind the established-timing bit, so the range limits can cover it.
+pub const DMT_640X480_60: Timing = Timing {
+    h_active: 640,
+    h_front_porch: 16,
+    h_sync: 96,
+    h_back_porch: 48,
+    h_sync_positive: false,
+    v_active: 480,
+    v_front_porch: 10,
+    v_sync: 2,
+    v_back_porch: 33,
+    v_sync_positive: false,
+    pixel_clock_khz: 25_175,
+};
 
 /// Physical display size in whole centimetres (bytes 0x15–0x16).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,20 +291,27 @@ pub const MAX_DTDS: usize = 2;
 /// Everything that goes into the base block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BaseBlock {
+    pub revision: Revision,
     /// Already [`dtd::fit`]ted. The first is the preferred, native mode.
     pub dtds: Vec<Timing>,
+    /// Advertise the 640×480@60 established timing. CTA-861 requires it
+    /// (or VIC 1) whenever a CTA extension is present. Remember to include
+    /// [`DMT_640X480_60`] in the range limits.
+    pub established_640x480: bool,
     pub range: RangeLimits,
     pub display_size: DisplaySizeCm,
+    /// 1.4 only. In 1.3 bit depth is signalled by the HDMI VSDB deep colour bits.
     pub bit_depth: BitDepth,
-    /// EDID 1.4 "continuous frequency" feature bit: set for VRR.
+    /// 1.4 only: the "continuous frequency" feature bit (VRR over DP).
     pub continuous_frequency: bool,
     pub name: String,
     pub extension_count: u8,
 }
 
 impl BaseBlock {
-    /// VESA E-EDID 1.4 §3.1, Table 3.1.
+    /// VESA E-EDID 1.4 §3.1, Table 3.1 (1.3: VESA E-EDID Release A Rev 1).
     pub fn encode(&self) -> Result<[u8; BLOCK_LEN], BaseBlockError> {
+        let v14 = self.revision == Revision::V1_4;
         if self.dtds.is_empty() {
             return Err(BaseBlockError::NoTimings);
         }
@@ -267,18 +330,35 @@ impl BaseBlock {
         b[17] = (YEAR - 1990) as u8;
         // §3.5 version 1.4
         b[18] = 1;
-        b[19] = 4;
+        b[19] = if v14 { 4 } else { 3 };
         // §3.6 basic display parameters
-        b[20] = 0x80 | self.bit_depth.bits(); // digital, interface undefined
+        // Digital. 1.4: bit depth + interface undefined. 1.3: bits 6–0 are
+        // reserved (bit 0 = DFP 1.x), so plain 0x80.
+        b[20] = if v14 {
+            0x80 | self.bit_depth.bits()
+        } else {
+            0x80
+        };
         b[21] = self.display_size.width;
         b[22] = self.display_size.height;
         b[23] = GAMMA_2_2;
-        // Feature support: RGB 4:4:4 only; sRGB default colour space (0x04);
-        // preferred timing is native (0x02); continuous frequency (0x01).
-        b[24] = 0x04 | 0x02 | u8::from(self.continuous_frequency);
+        // Feature support: sRGB default colour space (0x04); preferred timing
+        // (0x02: 1.3 "first DTD is preferred", required; 1.4 "is native").
+        // 1.4: bits 4–3 = 00 RGB 4:4:4 only; bit 0 continuous frequency.
+        // 1.3: bits 4–3 = 01 RGB colour display; bit 0 would mean GTF.
+        b[24] = 0x04
+            | 0x02
+            | if v14 {
+                u8::from(self.continuous_frequency)
+            } else {
+                0x08
+            };
         // §3.7 chromaticity
         b[25..35].copy_from_slice(&SRGB_CHROMATICITY);
-        // §3.8 established timings (35–37): none
+        // §3.8 established timings I (byte 35): bit 5 = 640×480@60 (DMT 0x04)
+        if self.established_640x480 {
+            b[35] = 0x20;
+        }
         // §3.9 standard timings: 0x0101 marks an unused slot
         b[38..54].fill(0x01);
 
@@ -289,7 +369,7 @@ impl BaseBlock {
             descriptors
                 .push(dtd::encode(t, size).map_err(|error| BaseBlockError::Dtd { index, error })?);
         }
-        descriptors.push(self.range.encode());
+        descriptors.push(self.range.encode(self.revision));
         descriptors.push(name_descriptor(&self.name)?);
         while descriptors.len() < 4 {
             descriptors.push(DUMMY_DESCRIPTOR);
@@ -364,11 +444,17 @@ pub(crate) mod tests {
     }
 
     fn block_for(modes: &[(u32, u32, f32)]) -> [u8; BLOCK_LEN] {
+        block_rev(Revision::V1_4, modes)
+    }
+
+    fn block_rev(revision: Revision, modes: &[(u32, u32, f32)]) -> [u8; BLOCK_LEN] {
         let dtds: Vec<Timing> = modes
             .iter()
             .map(|&(w, h, hz)| dtd::fit(&cvt_rb2(w, h, hz).unwrap()).unwrap())
             .collect();
         BaseBlock {
+            revision,
+            established_640x480: revision == Revision::V1_3,
             range: RangeLimits::covering(&dtds).unwrap(),
             display_size: DisplaySizeCm::for_native(dtds[0].h_active, dtds[0].v_active),
             dtds,
@@ -439,9 +525,36 @@ pub(crate) mod tests {
             max_h_khz: 400,
             max_clock_10mhz: 60,
         };
-        let d = r.encode();
+        let d = r.encode(Revision::V1_4);
         assert_eq!(d[4], 0x02 | 0x08 | 0x04, "v max, h max and h min offsets");
         assert_eq!(&d[5..9], &[60, 45, 5, 145]);
+    }
+
+    #[test]
+    fn edid_1_3_fields() {
+        let b = block_rev(Revision::V1_3, &[(1920, 1080, 60.0)]);
+        assert_checksums(&b);
+        assert_eq!((b[18], b[19]), (1, 3));
+        assert_eq!(b[20], 0x80, "1.3: digital, reserved bits clear");
+        assert_eq!(b[24], 0x0E, "sRGB + preferred timing + RGB colour display");
+        assert_eq!(b[35], 0x20, "640×480@60 established timing");
+        let range = &b[54 + 18..54 + 36];
+        assert_eq!(range[3], 0xFD);
+        assert_eq!(range[4], 0, "1.3 has no +255 offsets");
+        assert_eq!(range[10], 0x00, "1.3 class: default GTF");
+    }
+
+    #[test]
+    fn edid_1_3_range_limits_cap_at_255() {
+        let r = RangeLimits {
+            min_v_hz: 60,
+            max_v_hz: 300,
+            min_h_khz: 31,
+            max_h_khz: 400,
+            max_clock_10mhz: 60,
+        };
+        let d = r.encode(Revision::V1_3);
+        assert_eq!(&d[4..11], &[0, 60, 255, 31, 255, 60, 0x00]);
     }
 
     #[test]

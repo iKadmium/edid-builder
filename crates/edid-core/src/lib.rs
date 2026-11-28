@@ -4,12 +4,14 @@
 //! WASM for the frontend and tested natively against real EDID tooling.
 
 pub mod base;
+pub mod cta;
 pub mod dtd;
 pub mod timing;
 
 use core::fmt;
 
-use base::{BaseBlock, BaseBlockError, BitDepth, DisplaySizeCm, RangeLimits};
+use base::{BaseBlock, BaseBlockError, BitDepth, DisplaySizeCm, RangeLimits, Revision};
+use cta::{CtaBlock, CtaError, HdmiLevel};
 use dtd::DtdError;
 use timing::{Timing, TimingError};
 
@@ -69,6 +71,8 @@ pub enum Error {
     },
     /// A base block field can't hold the configuration.
     BaseBlock(BaseBlockError),
+    /// The CTA-861 extension can't hold the configuration.
+    Cta(CtaError),
     /// A feature that a later issue implements.
     NotImplemented(&'static str),
 }
@@ -92,6 +96,7 @@ impl fmt::Display for Error {
                 write!(f, "mode {} ({mode}) does not fit: {reason}", index + 1)
             }
             Error::BaseBlock(e) => write!(f, "{e}"),
+            Error::Cta(e) => write!(f, "{e}"),
             Error::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
     }
@@ -101,8 +106,10 @@ impl std::error::Error for Error {}
 
 /// Generate a complete EDID (base block plus extensions).
 ///
-/// Currently supports what fits in the base block alone: up to
-/// [`base::MAX_DTDS`] modes that each fit an 18-byte DTD, without HDR or VRR.
+/// Layout: an HDMI EDID 1.3 base block holding the first [`base::MAX_DTDS`]
+/// modes, then one CTA-861 extension with HDMI identity and the remaining
+/// modes as DTDs. Every mode must currently fit an 18-byte DTD, and HDR/VRR
+/// aren't implemented yet.
 pub fn generate(config: &Config) -> Result<Vec<u8>, Error> {
     if config.modes.is_empty() {
         return Err(Error::NoModes);
@@ -113,11 +120,6 @@ pub fn generate(config: &Config) -> Result<Vec<u8>, Error> {
     if config.vrr.is_some() {
         return Err(Error::NotImplemented("VRR (#8)"));
     }
-    if config.modes.len() > base::MAX_DTDS {
-        return Err(Error::NotImplemented(
-            "more than 2 modes needs the CTA-861 extension block (#4, #6)",
-        ));
-    }
 
     let timings = config
         .modes
@@ -126,17 +128,46 @@ pub fn generate(config: &Config) -> Result<Vec<u8>, Error> {
         .map(|(index, &mode)| mode_timing(index, mode))
         .collect::<Result<Vec<Timing>, Error>>()?;
 
-    let native = &timings[0];
-    let block = BaseBlock {
-        range: RangeLimits::covering(&timings).map_err(Error::BaseBlock)?,
-        display_size: DisplaySizeCm::for_native(native.h_active, native.v_active),
-        dtds: timings,
+    let max_clock = timings.iter().map(|t| t.pixel_clock_khz).max().unwrap_or(0);
+    let hdmi = HdmiLevel::for_clock(max_clock);
+    let capacity = base::MAX_DTDS + CtaBlock::dtd_capacity(hdmi);
+    if timings.len() > capacity {
+        return Err(Error::NotImplemented(
+            "more modes than fit in one CTA-861 extension needs further extension blocks (#6)",
+        ));
+    }
+
+    let native = timings[0];
+    let display_size = DisplaySizeCm::for_native(native.h_active, native.v_active);
+    // The range limits must also cover the mandatory 640×480@60 established timing.
+    let mut covered = timings.clone();
+    covered.push(base::DMT_640X480_60);
+    let range = RangeLimits::covering(&covered).map_err(Error::BaseBlock)?;
+
+    let split = timings.len().min(base::MAX_DTDS);
+    let cta = CtaBlock {
+        hdmi,
+        native_dtds: 1,
+        dtds: timings[split..]
+            .iter()
+            .map(|t| (*t, display_size.image_for(t)))
+            .collect(),
+    };
+    let base = BaseBlock {
+        revision: Revision::V1_3,
+        dtds: timings[..split].to_vec(),
+        established_640x480: true,
+        range,
+        display_size,
         bit_depth: BitDepth::Bpc8,
         continuous_frequency: false,
         name: base::DEFAULT_NAME.into(),
-        extension_count: 0,
+        extension_count: 1,
     };
-    Ok(block.encode().map_err(Error::BaseBlock)?.to_vec())
+
+    let mut edid = base.encode().map_err(Error::BaseBlock)?.to_vec();
+    edid.extend_from_slice(&cta.encode().map_err(Error::Cta)?);
+    Ok(edid)
 }
 
 fn mode_timing(index: usize, mode: Mode) -> Result<Timing, Error> {
@@ -181,8 +212,11 @@ mod tests {
     #[test]
     fn generates_a_base_block() {
         let edid = generate(&config(&[mode(1920, 1080, 60.0)])).unwrap();
-        assert_eq!(edid.len(), 128);
+        assert_eq!(edid.len(), 256, "base + CTA");
         base::tests::assert_checksums(&edid);
+        assert_eq!((edid[18], edid[19]), (1, 3), "HDMI requires EDID 1.3");
+        assert_eq!(edid[126], 1);
+        assert_eq!(edid[128], 0x02, "CTA-861 extension");
     }
 
     #[test]
@@ -198,6 +232,19 @@ mod tests {
 
         let err = generate(&config(&[mode(0, 1080, 60.0)])).unwrap_err();
         assert!(matches!(err, Error::InvalidMode { index: 0, .. }));
+    }
+
+    #[test]
+    fn modes_beyond_one_cta_block_are_not_dropped() {
+        let modes: Vec<Mode> = (0..9).map(|i| mode(1280 + i * 16, 720, 60.0)).collect();
+        assert!(matches!(
+            generate(&config(&modes)),
+            Err(Error::NotImplemented(_))
+        ));
+        assert!(
+            generate(&config(&modes[..8])).is_ok(),
+            "HDMI 1.4 holds 2 + 6"
+        );
     }
 
     #[test]
