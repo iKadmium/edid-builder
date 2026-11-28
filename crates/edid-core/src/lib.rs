@@ -3,6 +3,8 @@
 //! Pure Rust, no I/O, no platform dependencies, so it can be compiled to
 //! WASM for the frontend and tested natively against real EDID tooling.
 
+pub mod timing;
+
 /// A display mode as the user thinks about it. Timings (porches, sync,
 /// pixel clock) are derived internally; the user never supplies them.
 #[derive(Debug, Clone, Copy, PartialEq)]

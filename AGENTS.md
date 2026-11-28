@@ -67,8 +67,8 @@ enforces the same set and deploys `main` to GitHub Pages.
 - Keep encoders (`fn encode(&self) -> [u8; N]`) separate from layout/planning
   (which mode goes in which block). Unit-test each encoder byte by byte against
   spec examples or `edid-decode` output.
-- Timings come from CVT-RB2 (VESA CVT 1.2/2.0). A mode that exactly matches a
-  CTA-861 VIC may also be listed by VIC.
+- Timings come from CVT-RB2 (`timing::cvt_rb2`, VESA CVT 2.0 §5.4) for every
+  mode, even ones matching a CTA-861 VIC. See `reference-docs/notes/cvt-rb2.md`.
 - Every block's checksum must be correct. Assert this in a shared test helper.
 - No `unsafe`, no panics on user input, no floating-point surprises: compute
   timings in integer/fixed-point where the spec allows and document rounding.
