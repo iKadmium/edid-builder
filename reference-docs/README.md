@@ -38,7 +38,7 @@ Availability is as of 2026-11. Verify before relying on it and update this table
 | Linux `drivers/gpu/drm/tests/drm_kunit_edid.h`, `drm_connector_test.c` | GPL-2.0 | `pins.env` | Existing KUnit EDID test patterns |
 | Linux `amdgpu_dm.c` | MIT | `pins.env` | AMD VSDB / FreeSync range parsing |
 | Linux `Documentation/admin-guide/edid.rst` | GPL-2.0 | `pins.env` | `drm.edid_firmware` usage, for the install docs |
-| edid-decode (full source) | MIT | see `pins.env` | Most complete readable description of every block; the conformance oracle |
+| edid-decode (`utils/edid-decode` from the v4l-utils release) | MIT | `pins.env` | Most complete readable description of every block; the conformance oracle |
 
 `vendor/` is reference-only. Never copy code from it into `crates/`.
 Re-implement from the spec and cite the spec.

@@ -82,7 +82,8 @@ Full per-platform guides are planned.
 Requirements: Rust (stable) with the `wasm32-unknown-unknown` target, Node 22+, pnpm (`corepack enable` picks up the pinned version).
 For the integration tests you also need a recent `edid-decode`. It has no
 release binaries and distro packages are often years old, so build it from
-source at the pinned ref (needs git, meson, ninja, a C++ compiler):
+the pinned [v4l-utils](https://git.linuxtv.org/v4l-utils.git) release, which
+is where edid-decode lives now (needs curl, meson, ninja, a C/C++ compiler):
 
 ```sh
 scripts/build-edid-decode.sh          # installs to .tools/bin/edid-decode

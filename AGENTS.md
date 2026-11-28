@@ -36,11 +36,14 @@ understand behaviour; never copy it into `crates/`. Record what you learn in
 
 ## edid-decode
 
-There are no official release binaries, and distro packages are stale (Ubuntu
-24.04 ships a 2022 snapshot that predates CTA-861-I/DisplayID 2.1 checks).
-Build it with `scripts/build-edid-decode.sh` (installs to `.tools/bin/`).
-All external pins (edid-decode ref, kernel tag) live in `pins.env`; bump them
-in their own commit.
+edid-decode is now part of v4l-utils (`utils/edid-decode`); the standalone
+repo is retired. There are no release binaries and distro packages are stale
+(Ubuntu 24.04 ships a 2022 snapshot), so build it with
+`scripts/build-edid-decode.sh` from the pinned v4l-utils release tarball
+(installs to `.tools/bin/`). All external pins (v4l-utils version + sha256,
+kernel tag) live in `pins.env`; bump them in their own commit. Use
+`--skip-sha` when capturing edid-decode output for fixtures so the text does
+not embed the edid-decode build SHA.
 
 ## Commands
 
