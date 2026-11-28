@@ -32,6 +32,8 @@ Out of scope, on purpose:
 - Timing knobs. You never type porches, sync widths or pixel clocks. Timings
   are derived with VESA CVT-RB2 (reduced blanking v2), the right choice for
   digital and virtual displays.
+- An opt-in "Advanced" section (e.g. a different timing formula or custom
+  luminance) may come later, on top of the automatic defaults.
 - General-purpose EDID editing or decoding. Use `edid-decode` or CRU for that.
 
 ## How the EDID is put together
@@ -78,7 +80,11 @@ Full per-platform guides are planned.
 ## Development
 
 Requirements: Rust (stable) with the `wasm32-unknown-unknown` target, Node 22+.
-For the integration tests you also need `edid-decode`.
+For the integration tests you also need a recent `edid-decode`. It has no
+release binaries and distro packages are often years old, so build it from
+[source](https://git.linuxtv.org/edid-decode.git) (`meson setup build && ninja -C build`).
+
+Specs and reference sources are indexed in [`reference-docs/`](reference-docs/README.md).
 
 ```sh
 # Rust core
@@ -101,6 +107,7 @@ Repository layout:
 crates/edid-core   EDID generation library (pure Rust, no I/O)
 crates/edid-wasm   wasm-bindgen bindings used by the frontend
 frontend/          Svelte 5 + Vite SPA, built to a static site
+reference-docs/    spec index, fetch script for reference sources, our notes
 ```
 
 ## Testing philosophy

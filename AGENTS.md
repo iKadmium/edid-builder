@@ -10,8 +10,10 @@ hosts. Read `README.md` first for scope.
 
 **Product rule: keep it minimal.** Users choose modes (W×H@Hz), HDR on/off and
 a VRR range. Nothing else. Never expose porches, sync polarity, pixel clocks,
-or raw data blocks in the UI or the public API. If something seems to need a
-new user option, open an issue instead of adding one.
+or raw data blocks in the default UI. An opt-in "Advanced" section may come
+later (see the issues), but only on top of good automatic defaults, never
+instead of them. If something seems to need a new user option, open an
+issue instead of adding one.
 
 ## Layout
 
@@ -20,7 +22,23 @@ Cargo.toml          workspace root
 crates/edid-core    all EDID logic; pure Rust, no I/O, no wasm deps
 crates/edid-wasm    wasm-bindgen glue only; no EDID logic
 frontend/           Svelte 5 + Vite + TypeScript SPA (static build)
+reference-docs/     spec index, fetch script, our own notes (see its README)
 ```
+
+## Reference docs
+
+Before implementing or changing any block encoder, read the relevant entry in
+`reference-docs/README.md`. Run `reference-docs/fetch.sh` to get the kernel
+and edid-decode sources into `reference-docs/vendor/`, and check
+`reference-docs/specs/` for local spec PDFs. Use vendored code only to
+understand behaviour; never copy it into `crates/`. Record what you learn in
+`reference-docs/notes/<topic>.md`, with spec section citations.
+
+## edid-decode
+
+There are no official release binaries, and distro packages are stale (Ubuntu
+24.04 ships a 2022 snapshot that predates CTA-861-I/DisplayID 2.1 checks).
+Build it from source (meson) at the commit pinned in CI.
 
 ## Commands
 
