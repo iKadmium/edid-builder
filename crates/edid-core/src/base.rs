@@ -232,6 +232,31 @@ impl DisplaySizeCm {
         }
     }
 
+    /// A display size for a whole mode list: [`Self::for_native`] for the
+    /// first mode, grown where needed so that *every* mode's image (its aspect
+    /// ratio fitted inside the display, see [`Self::image_for`]) is at least
+    /// 100 mm on both sides. edid-decode warns about smaller DTD images, which
+    /// happens with e.g. a portrait mode on a display sized for a wide native
+    /// mode.
+    pub fn for_modes(timings: &[Timing]) -> Self {
+        let Some(native) = timings.first() else {
+            return Self::for_native(1, 1);
+        };
+        let mut size = Self::for_native(native.h_active, native.v_active);
+        for t in timings {
+            let (w, h) = (u64::from(t.h_active), u64::from(t.v_active));
+            // Fitted image of a wide mode: full display width, height
+            // width × h/w. Of a tall mode: full height, width height × w/h.
+            // Each must be ≥ 100 mm, so width ≥ 100·w/h and height ≥ 100·h/w,
+            // rounded up to whole cm.
+            let min_w_cm = (100 * w).div_ceil(h).div_ceil(10).min(255) as u8;
+            let min_h_cm = (100 * h).div_ceil(w).div_ceil(10).min(255) as u8;
+            size.width = size.width.max(min_w_cm);
+            size.height = size.height.max(min_h_cm);
+        }
+        size
+    }
+
     /// DTD image size for a mode on this display: the mode's aspect ratio
     /// fitted inside the display. edid-decode requires each DTD's size to be
     /// within 9 mm of the display on at least one axis and consistent with
@@ -581,6 +606,30 @@ pub(crate) mod tests {
         assert!(small.width >= 10 && small.height >= 10);
         let huge = DisplaySizeCm::for_native(30_000, 10_000);
         assert_eq!(huge.width, 255);
+        // Mixed aspect ratios: every fitted image stays ≥ 100 mm on both sides
+        // (found by tests/random_configs.rs: a portrait mode on a display
+        // sized for a wide native mode came out 92 × 200 mm).
+        let modes = [
+            cvt_rb2(3191, 1552, 60.0).unwrap(),
+            cvt_rb2(800, 1280, 60.0).unwrap(),
+            cvt_rb2(4000, 480, 30.0).unwrap(),
+        ];
+        let d = DisplaySizeCm::for_modes(&modes);
+        for t in &modes {
+            let img = d.image_for(t);
+            assert!(
+                img.width >= 100 && img.height >= 100,
+                "{}x{}: {img:?} on {d:?}",
+                t.h_active,
+                t.v_active
+            );
+        }
+        // A single mode keeps the plain 96 DPI size.
+        let one = [cvt_rb2(1920, 1080, 60.0).unwrap()];
+        assert_eq!(
+            DisplaySizeCm::for_modes(&one),
+            DisplaySizeCm::for_native(1920, 1080)
+        );
         // Image sizes fit the display and keep the mode's aspect ratio.
         let d = DisplaySizeCm::for_native(2560, 1600);
         let t = cvt_rb2(1920, 1080, 60.0).unwrap();

@@ -84,6 +84,37 @@ fn random_mode_unfiltered(rng: &mut Rng) -> Mode {
     }
 }
 
+/// edid-decode's image size rules, checked on the raw bytes: every DTD's
+/// image is at least 100 × 100 mm, no more than 9 mm larger than the display
+/// on either axis, and within 9 mm of it on at least one axis.
+fn assert_image_sizes_valid(case: usize, edid: &[u8]) {
+    let (dw, dh) = (u32::from(edid[21]) * 10, u32::from(edid[22]) * 10);
+    let dtds = (0..4)
+        .map(|i| &edid[54 + 18 * i..72 + 18 * i])
+        .chain(edid[128..].chunks(128).flat_map(|block| {
+            let offset = usize::from(block[2]);
+            block[offset..127].chunks_exact(18)
+        }))
+        .filter(|d| d[0] != 0 || d[1] != 0);
+    for (n, d) in dtds.enumerate() {
+        let w = u32::from(d[12]) | (u32::from(d[14] & 0xF0) << 4);
+        let h = u32::from(d[13]) | (u32::from(d[14] & 0x0F) << 8);
+        let what = format!(
+            "config {case}, DTD {}: image {w}x{h} mm on a {dw}x{dh} mm display",
+            n + 1
+        );
+        assert!(w >= 100 && h >= 100, "{what}: smaller than 100 mm");
+        assert!(
+            w <= dw + 9 && h <= dh + 9,
+            "{what}: larger than the display"
+        );
+        assert!(
+            w + 9 >= dw || h + 9 >= dh,
+            "{what}: doesn't fill the display on either axis"
+        );
+    }
+}
+
 #[test]
 fn random_configs_round_trip_or_name_the_bad_mode() {
     let mut rng = Rng(0x5eed_ed1d_b111_de70);
@@ -132,6 +163,11 @@ fn random_configs_round_trip_or_name_the_bad_mode() {
         }
     }
     eprintln!("rejections: {reasons:?}");
+    // Checked without edid-decode, so it also runs locally.
+    for (i, edid) in &ok {
+        assert_image_sizes_valid(*i, edid);
+    }
+
     // Make sure the generator isn't just rejecting everything.
     assert!(
         ok.len() > 150,

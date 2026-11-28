@@ -86,8 +86,7 @@ pub fn plan(config: &Config, max_blocks: usize) -> Result<Layout, Error> {
         });
     }
 
-    let native = timings[0];
-    let display_size = DisplaySizeCm::for_native(native.h_active, native.v_active);
+    let display_size = DisplaySizeCm::for_modes(&timings);
     // The range limits must also cover the mandatory 640×480@60 established timing.
     let mut covered = timings.clone();
     covered.push(base::DMT_640X480_60);
