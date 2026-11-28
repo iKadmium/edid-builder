@@ -97,7 +97,12 @@ jobs:
         if: failure()
         env:
           UPDATE_FIXTURES: "1"
-        run: cargo test --locked -p edid-core --test fixtures || true
+        run: |
+          cargo test --locked -p edid-core --test fixtures || true
+          # Same files as the artifact, for environments that can read the
+          # job log but not artifact storage. Decode with:
+          #   sed -n 's/.*FIXTURES_TGZ_BASE64://p' log | base64 -d | tar -xz
+          echo "FIXTURES_TGZ_BASE64:$(tar -C crates/edid-core/tests -cz fixtures | base64 -w0)"
       - name: Upload regenerated fixtures
         if: failure()
         uses: actions/upload-artifact@v4
