@@ -58,18 +58,27 @@ pub struct Checked {
     pub dtds: Vec<(u32, u32, f64)>,
 }
 
-/// Write `edid` to a temp file and run `edid-decode --check --skip-sha` on it.
-/// Panics, with the full output, unless edid-decode reports zero failures
-/// *and* zero warnings.
+/// Run `edid-decode --check --skip-sha` on `edid`, fed through stdin so the
+/// output never contains a (temporary) file name. Panics, with the full
+/// output, unless edid-decode reports zero failures *and* zero warnings.
 pub fn check_clean(bin: &str, name: &str, edid: &[u8]) -> Checked {
-    let path = std::env::temp_dir().join(format!("edid-builder-{}-{name}.bin", std::process::id()));
-    std::fs::write(&path, edid).expect("write temp EDID");
-    let out = Command::new(bin)
-        .args(["--check", "--skip-sha"])
-        .arg(&path)
-        .output()
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = Command::new(bin)
+        .args(["--check", "--skip-sha", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap_or_else(|e| panic!("failed to run {bin}: {e}"));
-    let _ = std::fs::remove_file(&path);
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(edid)
+        .expect("write EDID to edid-decode");
+    let out = child.wait_with_output().expect("wait for edid-decode");
     let output = String::from_utf8_lossy(&out.stdout).into_owned();
     let report = || {
         format!(
@@ -111,4 +120,40 @@ pub fn check_clean(bin: &str, name: &str, edid: &[u8]) -> Checked {
         })
         .collect();
     Checked { output, dtds }
+}
+
+/// Assert edid-decode decoded exactly the requested modes, in order, as
+/// DTDs, at the requested size and refresh rate.
+///
+/// DTD clocks are rounded down to 10 kHz, which costs up to 10 kHz / clock of
+/// the refresh rate (about 0.05 % for 640×480@60 at 21.4 MHz), plus CVT's own
+/// 1 kHz floor. Never faster, except that 59.94 is really 59.94006
+/// (60 × 1000/1001), hence a hair of slack below 0.
+pub fn assert_modes_decoded(name: &str, modes: &[edid_core::Mode], checked: &Checked) {
+    assert_eq!(
+        checked.dtds.len(),
+        modes.len(),
+        "{name}: DTD count\n{}",
+        checked.output
+    );
+    for (m, &(dw, dh, dhz)) in modes.iter().zip(&checked.dtds) {
+        let (w, h, hz) = (
+            u32::from(m.width),
+            u32::from(m.height),
+            f64::from(m.refresh_hz),
+        );
+        assert_eq!((dw, dh), (w, h), "{name}: DTD size");
+        let clock_khz = f64::from(
+            edid_core::timing::cvt_rb2(w, h, m.refresh_hz)
+                .unwrap()
+                .pixel_clock_khz,
+        );
+        let allowed = 10.0 / clock_khz + 1e-5;
+        let err = (hz - dhz) / hz;
+        assert!(
+            (-1e-5..=allowed).contains(&err),
+            "{name}: {w}x{h} requested {hz} Hz, decoded {dhz} Hz (allowed −{:.4} %)",
+            allowed * 100.0
+        );
+    }
 }

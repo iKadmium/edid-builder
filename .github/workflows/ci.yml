@@ -89,6 +89,22 @@ jobs:
           # Integration tests must fail, not skip, when edid-decode is missing.
           EDID_DECODE_REQUIRED: "1"
         run: cargo test --locked
+
+      # If a snapshot is stale or missing, regenerate them all with this
+      # pinned edid-decode and attach them, so they can be reviewed and
+      # committed without building edid-decode locally.
+      - name: Regenerate fixtures
+        if: failure()
+        env:
+          UPDATE_FIXTURES: "1"
+        run: cargo test --locked -p edid-core --test fixtures || true
+      - name: Upload regenerated fixtures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixtures
+          path: crates/edid-core/tests/fixtures
+          retention-days: 7
       - run: cargo build -p edid-wasm --target wasm32-unknown-unknown --release --locked
 
   frontend:

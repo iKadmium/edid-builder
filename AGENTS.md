@@ -89,8 +89,13 @@ Three layers. New features need all that apply:
 3. **Linux kernel DRM parser tests** (KUnit): the probed mode list must match
    the request.
 
-Generated fixtures live under `crates/edid-core/tests/fixtures/` as `.bin`
-plus the `edid-decode` text output, so diffs show up in review.
+Snapshots live in `crates/edid-core/tests/fixtures/`: `<case>.bin` plus its
+`edid-decode --check --skip-sha` output as `<case>.txt`, so every change to the
+bytes or to how edid-decode reads them shows up in review. Cases are listed in
+`tests/fixtures.rs`; add one for every new generator feature. Regenerate with
+`UPDATE_FIXTURES=1 cargo test -p edid-core --test fixtures` and review the
+diff. Without edid-decode, only `.bin` files are written; when the `.txt`
+files are stale, CI uploads a regenerated set as the `fixtures` artifact.
 
 ## Frontend conventions
 
