@@ -34,11 +34,11 @@ Availability is as of 2026-11. Verify before relying on it and update this table
 
 | Source | License | Pin | Why |
 | --- | --- | --- | --- |
-| Linux `drivers/gpu/drm/drm_edid.c`, `drm_displayid.c`, `drm_displayid_internal.h`, `include/drm/drm_edid.h` | GPL-2.0 | `v7.3` | How the kernel actually parses what we emit; the KUnit harness target |
-| Linux `drivers/gpu/drm/tests/drm_kunit_edid.h`, `drm_connector_test.c` | GPL-2.0 | `v7.3` | Existing KUnit EDID test patterns |
-| Linux `amdgpu_dm.c` | MIT | `v7.3` | AMD VSDB / FreeSync range parsing |
-| Linux `Documentation/admin-guide/edid.rst` | GPL-2.0 | `v7.3` | `drm.edid_firmware` usage, for the install docs |
-| edid-decode (full source) | MIT | `master` (pin a commit once CI builds it) | Most complete readable description of every block; the conformance oracle |
+| Linux `drivers/gpu/drm/drm_edid.c`, `drm_displayid.c`, `drm_displayid_internal.h`, `include/drm/drm_edid.h` | GPL-2.0 | `pins.env` | How the kernel actually parses what we emit; the KUnit harness target |
+| Linux `drivers/gpu/drm/tests/drm_kunit_edid.h`, `drm_connector_test.c` | GPL-2.0 | `pins.env` | Existing KUnit EDID test patterns |
+| Linux `amdgpu_dm.c` | MIT | `pins.env` | AMD VSDB / FreeSync range parsing |
+| Linux `Documentation/admin-guide/edid.rst` | GPL-2.0 | `pins.env` | `drm.edid_firmware` usage, for the install docs |
+| edid-decode (`utils/edid-decode` from the v4l-utils release) | MIT | `pins.env` | Most complete readable description of every block; the conformance oracle |
 
 `vendor/` is reference-only. Never copy code from it into `crates/`.
 Re-implement from the spec and cite the spec.

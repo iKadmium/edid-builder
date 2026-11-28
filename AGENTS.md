@@ -36,9 +36,14 @@ understand behaviour; never copy it into `crates/`. Record what you learn in
 
 ## edid-decode
 
-There are no official release binaries, and distro packages are stale (Ubuntu
-24.04 ships a 2022 snapshot that predates CTA-861-I/DisplayID 2.1 checks).
-Build it from source (meson) at the commit pinned in CI.
+edid-decode is now part of v4l-utils (`utils/edid-decode`); the standalone
+repo is retired. There are no release binaries and distro packages are stale
+(Ubuntu 24.04 ships a 2022 snapshot), so build it with
+`scripts/build-edid-decode.sh` from the pinned v4l-utils release tarball
+(installs to `.tools/bin/`). All external pins (v4l-utils version + sha256,
+kernel tag) live in `pins.env`; bump them in their own commit. Use
+`--skip-sha` when capturing edid-decode output for fixtures so the text does
+not embed the edid-decode build SHA.
 
 ## Commands
 
@@ -51,7 +56,8 @@ cargo build -p edid-wasm --target wasm32-unknown-unknown --release
 cd frontend && pnpm check && pnpm build
 ```
 
-Run the relevant checks before every commit. CI enforces the same set.
+Run the relevant checks before every commit. CI (`.github/workflows/ci.yml`)
+enforces the same set and deploys `main` to GitHub Pages.
 
 ## edid-core conventions
 
@@ -78,8 +84,8 @@ Three layers. New features need all that apply:
 2. **edid-decode integration tests:** generated EDIDs must pass
    `edid-decode --check` with no failures *and no warnings*, and each
    requested mode must appear in the decoded timings. These tests are skipped
-   with a clear message if `edid-decode` isn't on `PATH`, but CI always runs
-   them.
+   with a clear message if `edid-decode` isn't on `PATH`, unless
+   `EDID_DECODE_REQUIRED=1` is set, in which case they must fail. CI sets it.
 3. **Linux kernel DRM parser tests** (KUnit): the probed mode list must match
    the request.
 

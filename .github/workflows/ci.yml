@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  edid-decode:
+    name: Build edid-decode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read pin
+        id: pin
+        run: |
+          . ./pins.env
+          echo "key=v4l-utils-$V4L_UTILS_VERSION-${V4L_UTILS_SHA256:-unpinned}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache binary
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: .tools/bin
+          key: edid-decode-${{ runner.os }}-${{ steps.pin.outputs.key }}
+
+      - name: Install build deps
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq meson ninja-build
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/build-edid-decode.sh 2> >(tee build.err >&2)
+          if grep -q 'sha256 is' build.err; then
+            echo "Unpinned tarball: $(grep -o 'sha256 is [0-9a-f]*' build.err)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Smoke test
+        run: |
+          .tools/bin/edid-decode --version | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edid-decode
+          path: .tools/bin/edid-decode
+          retention-days: 7
+
+  rust:
+    name: Rust
+    needs: edid-decode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: edid-decode
+          path: .tools/bin
+
+      - name: Put edid-decode on PATH
+        run: |
+          chmod +x .tools/bin/edid-decode
+          echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: cargo test
+        env:
+          # Integration tests must fail, not skip, when edid-decode is missing.
+          EDID_DECODE_REQUIRED: "1"
+        run: cargo test --locked
+      - run: cargo build -p edid-wasm --target wasm32-unknown-unknown --release --locked
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: pnpm build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: pnpm build
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
