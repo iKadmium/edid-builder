@@ -49,3 +49,66 @@ pub fn run(bin: &str, args: &[&str]) -> String {
     );
     String::from_utf8(stdout).expect("edid-decode output is UTF-8")
 }
+
+/// Result of `edid-decode --check` on one EDID.
+pub struct Checked {
+    pub output: String,
+    /// `(width, height, refresh_hz)` of every timing line edid-decode printed
+    /// for a DTD (`DTD 1: 1920x1080 60.000000 Hz ...`).
+    pub dtds: Vec<(u32, u32, f64)>,
+}
+
+/// Write `edid` to a temp file and run `edid-decode --check --skip-sha` on it.
+/// Panics, with the full output, unless edid-decode reports zero failures
+/// *and* zero warnings.
+pub fn check_clean(bin: &str, name: &str, edid: &[u8]) -> Checked {
+    let path = std::env::temp_dir().join(format!("edid-builder-{}-{name}.bin", std::process::id()));
+    std::fs::write(&path, edid).expect("write temp EDID");
+    let out = Command::new(bin)
+        .args(["--check", "--skip-sha"])
+        .arg(&path)
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run {bin}: {e}"));
+    let _ = std::fs::remove_file(&path);
+    let output = String::from_utf8_lossy(&out.stdout).into_owned();
+    let report = || {
+        format!(
+            "{name}:\n{output}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+
+    assert!(
+        out.status.success(),
+        "edid-decode failed ({}) for {}",
+        out.status,
+        report()
+    );
+    assert!(
+        output.contains("EDID conformity: PASS"),
+        "not PASS for {}",
+        report()
+    );
+    assert!(
+        !output.contains("\nWarnings:"),
+        "edid-decode warnings for {}",
+        report()
+    );
+
+    let dtds = output
+        .lines()
+        .map(str::trim_start)
+        .filter(|l| l.starts_with("DTD ") && l.contains(" Hz"))
+        .map(|l| {
+            let mut words = l.split_whitespace().skip(2); // "DTD", "1:"
+            let (w, h) = words.next().and_then(|s| s.split_once('x')).expect("WxH");
+            let hz = words.next().and_then(|s| s.parse().ok()).expect("refresh");
+            (
+                w.parse().expect("width"),
+                h.trim_end_matches('i').parse().expect("height"),
+                hz,
+            )
+        })
+        .collect();
+    Checked { output, dtds }
+}
