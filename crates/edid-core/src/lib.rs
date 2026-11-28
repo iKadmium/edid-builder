@@ -5,6 +5,7 @@
 
 pub mod base;
 pub mod cta;
+pub mod displayid;
 pub mod dtd;
 pub mod layout;
 pub mod timing;
@@ -13,7 +14,6 @@ use core::fmt;
 
 use base::BaseBlockError;
 use cta::CtaError;
-use dtd::DtdError;
 use timing::TimingError;
 
 /// A display mode as the user thinks about it. Timings (porches, sync,
@@ -62,13 +62,11 @@ pub enum Error {
         mode: Mode,
         reason: TimingError,
     },
-    /// The mode is valid but can't be stored anywhere the generator can
-    /// currently write. Until the DisplayID extension (#5) exists, that
-    /// means the 18-byte DTD limits.
+    /// The mode is valid but no EDID structure can describe it.
     ModeDoesNotFit {
         index: usize,
         mode: Mode,
-        reason: DtdError,
+        reason: FitError,
     },
     /// The same mode (same timing) is listed twice.
     DuplicateMode {
@@ -90,6 +88,41 @@ pub enum Error {
     Cta(CtaError),
     /// A feature that a later issue implements.
     NotImplemented(&'static str),
+}
+
+/// Why a valid mode can't go in an EDID at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FitError {
+    /// Horizontal rate above 510 kHz. The base block's range limits must
+    /// cover every timing, and EDID 1.3 (HDMI) can't express more. E.g. 4K240.
+    HorizontalRate { khz: u32 },
+    /// Vertical rate above 510 Hz, the same limit.
+    VerticalRate { hz: u32 },
+    /// The native (first) mode doesn't fit an 18-byte DTD, and no
+    /// native-resolution stand-in does either (it is too small even at 240 Hz
+    /// for the 10 MHz minimum).
+    NoBaseTiming,
+}
+
+impl fmt::Display for FitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FitError::HorizontalRate { khz } => write!(
+                f,
+                "its horizontal rate of {khz} kHz is above the EDID maximum of 510 kHz"
+            ),
+            FitError::VerticalRate { hz } => {
+                write!(
+                    f,
+                    "its refresh rate of {hz} Hz is above the EDID maximum of 510 Hz"
+                )
+            }
+            FitError::NoBaseTiming => write!(
+                f,
+                "it is too small for the base block's detailed timing (pixel clock under 10 MHz)"
+            ),
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -181,11 +214,11 @@ mod tests {
     #[test]
     fn errors_name_the_offending_mode() {
         let err =
-            generate(&config(&[mode(1920, 1080, 60.0), mode(3840, 2160, 120.0)])).unwrap_err();
+            generate(&config(&[mode(1920, 1080, 60.0), mode(3840, 2160, 240.0)])).unwrap_err();
         assert!(matches!(err, Error::ModeDoesNotFit { index: 1, .. }));
         assert!(
             err.to_string()
-                .starts_with("mode 2 (3840×2160@120) does not fit"),
+                .starts_with("mode 2 (3840×2160@240) does not fit: its horizontal rate of 583 kHz"),
             "{err}"
         );
 

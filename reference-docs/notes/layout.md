@@ -14,6 +14,9 @@ modes land in the blocks every parser reads:
    [HDMI Forum VSDB], then 6 DTDs (HDMI 1.4) or 5 (HDMI 2.x).
 3. **CTA-861 blocks 2+**: DTDs only (offset 4), 6 each. Byte 3 is identical
    to block 1, as edid-decode requires.
+4. **DisplayID 2.0 blocks**, for modes that don't fit a DTD: 4 timings in
+   the first, 5 in each further one. See `displayid.md`, which also covers
+   the native-mode fallback and the duplicate preferred timing.
 
 ## More than one extension: HF-EEODB
 
@@ -30,8 +33,8 @@ the real count. edid-decode checks both.
 
 ## Budget
 
-`DEFAULT_MAX_BLOCKS = 4` (512 bytes): 2 + 6 + 6 + 6 = **20 modes** (HDMI 1.4)
-or 19 (HDMI 2.x). EDID allows 256 blocks, but every extra block meets more
+`DEFAULT_MAX_BLOCKS = 4` (512 bytes): 2 + 6 + 6 + 6 = **20 DTD modes** (HDMI 1.4)
+or 19 (HDMI 2.x); DisplayID blocks count against the same budget. EDID allows 256 blocks, but every extra block meets more
 parsers and buffers that stop early. A bigger budget is a #14 candidate.
 
 ## Errors (all name the 1-based mode)
@@ -39,7 +42,7 @@ parsers and buffers that stop early. A bigger budget is a #14 candidate.
 | Error | When |
 | --- | --- |
 | `InvalidMode` | zero size, refresh not in (0, 1000] Hz |
-| `ModeDoesNotFit` | outside DTD limits (> 655.35 MHz, > 4095 px); DisplayID is #5 |
+| `ModeDoesNotFit` | horizontal rate > 510 kHz or vertical > 510 Hz (EDID range limits), or a native mode with no DTD stand-in |
 | `DuplicateMode` | same timing as an earlier mode (e.g. 60 and 60.0001) |
 | `OverBudget` | the first mode past the block budget |
 
